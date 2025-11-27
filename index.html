@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Teleprompter de Cifras — v3 (Presets + Metrônomo)</title>
+<style>
+  :root{
+    --bg:#0f1115; --fg:#e6e6e6; --muted:#9aa0a6; --accent:#4da3ff;
+    --card:#181b22;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+  }
+  header{
+    position:sticky; top:0; z-index:50; backdrop-filter:saturate(1.2) blur(6px);
+    background: color-mix(in oklab, var(--bg) 85%, black 15%); border-bottom:1px solid #22252e;
+  }
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; padding:.75rem 1rem; max-width:1200px; margin:0 auto;
+  }
+  .toolbar .group{display:flex; gap:.5rem; align-items:center; background:var(--card); padding:.5rem .75rem; border-radius:.75rem; border:1px solid #2a2f3a;}
+  .toolbar label{font-size:.85rem; color:var(--muted);}
+  .toolbar input[type="range"]{width:200px}
+  .toolbar input[type="number"], .toolbar input[type="text"], .toolbar select{
+    background:#0e1117; color:var(--fg); border:1px solid #303542; border-radius:.5rem; padding:.35rem .5rem;
+  }
+  .toolbar input[type="number"]{width:90px}
+  .toolbar input[type="text"]{width:220px}
+  .btn{
+    background:linear-gradient(180deg, #2b3140, #1f2430);
+    border:1px solid #3a4154; color:#fff; padding:.55rem .8rem; border-radius:.6rem; cursor:pointer; font-weight:600;
+  }
+  .btn[data-variant="accent"]{background:linear-gradient(180deg, #3b82f6, #1d4ed8); border-color:#1e40af;}
+  .btn[data-variant="danger"]{background:linear-gradient(180deg, #ef4444, #b91c1c); border-color:#7f1d1d;}
+  .btn:disabled{opacity:.5; cursor:not-allowed}
+  main{display:grid; grid-template-columns: 1fr; max-width:1200px; margin:0 auto; gap:1rem; padding:1rem;}
+  .panel{background:var(--card); border:1px solid #22252e; border-radius:1rem; overflow:hidden}
+  .panel h3{margin:0; padding:.8rem 1rem; background:#11151c; border-bottom:1px solid #22252e; font-size:.95rem; color:#cbd5e1;}
+  .panel .body{padding:1rem;}
+  textarea{
+    width:100%; height:240px; resize:vertical; background:#0e1117; color:var(--fg);
+    border:1px solid #303542; border-radius:.75rem; padding:1rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    line-height:1.5; font-size:16px;
+  }
+  #stage{
+    height: calc(100vh - 210px);
+    overflow:auto; scroll-behavior: auto;
+    padding:2.5rem 1rem 20vh 1rem;
+  }
+  pre{
+    margin:0; white-space: pre-wrap; word-break: break-word;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    line-height: var(--lh, 1.6); font-size: var(--fs, 22px);
+  }
+  code.chord{font-weight:700; color:#ffd166}
+  .hint{color:var(--muted); font-size:.85rem}
+  .kbd{font-family: ui-monospace, Menlo, Consolas, monospace; background:#0e1117; border:1px solid #2a2f3a; padding:.1rem .35rem; border-radius:.35rem}
+  footer{color:var(--muted); text-align:center; padding:1rem .5rem .75rem}
+  @media (max-width: 720px){
+    pre{font-size:18px}
+    #stage{height: calc(100vh - 240px)}
+  }
+
+  /* Metronome */
+  .metro{
+    display:flex; align-items:center; gap:.6rem;
+  }
+  .blip{
+    width:14px; height:14px; border-radius:999px; background:#243042; border:1px solid #2a2f3a;
+    box-shadow: 0 0 0 0 rgba(77,163,255,.0); transform: scale(1);
+    transition: transform .05s ease-out, box-shadow .2s ease-out, background .2s ease-out;
+  }
+  .blip.on{
+    background:#4da3ff; box-shadow: 0 0 0 6px rgba(77,163,255,.25); transform: scale(1.2);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="toolbar">
+    <div class="group">
+      <button class="btn" id="btnStart">▶️ Start</button>
+      <button class="btn" id="btnPause" disabled>⏸️ Pause</button>
+      <button class="btn" id="btnTop">⏮️ Topo</button>
+      <button class="btn" id="btnBottom">⏭️ Fim</button>
+      <button class="btn" id="btnFS">⛶ Tela cheia</button>
+    </div>
+
+    <div class="group">
+      <label for="speed">Velocidade</label>
+      <input id="speed" type="range" min="1" max="30" step="0.1" value="8" />
+      <span id="speedLabel">8.0 px/s</span>
+    </div>
+
+    <div class="group metro">
+      <div class="blip" id="blip" title="Metrônomo visual"></div>
+      <label for="bpm">BPM</label>
+      <input id="bpm" type="number" min="30" max="240" value="80" />
+      <label for="ppb" title="Pixels por batida">px/beat</label>
+      <input id="ppb" type="number" min="1" max="200" value="12" />
+      <button class="btn" id="btnTap">TAP</button>
+      <label><input type="checkbox" id="metroOn" checked /> Metrônomo</label>
+      <label><input type="checkbox" id="syncMetro" checked /> Sincronizar rolagem</label>
+    </div>
+
+    <div class="group">
+      <label for="font">Fonte</label>
+      <input id="font" type="range" min="14" max="36" step="1" value="22" />
+      <label for="lh">Espaço</label>
+      <input id="lh" type="range" min="1.1" max="2.0" step=".05" value="1.6" />
+    </div>
+
+    <div class="group">
+      <label><input type="checkbox" id="loop" /> Loop</label>
+      <label><input type="checkbox" id="invert" /> Subir</label>
+      <label><input type="checkbox" id="stickyChords" checked /> Destaque acordes</label>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="group">
+      <label for="title">Título</label>
+      <input id="title" type="text" placeholder="Ex.: Quem é esta que avança..." />
+      <button class="btn" id="btnSave" data-variant="accent">Salvar Preset</button>
+      <select id="presetList"></select>
+      <button class="btn" id="btnLoad">Carregar</button>
+      <button class="btn" id="btnDelete" data-variant="danger">Excluir</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <h3>Colar cifras (ou texto da música)</h3>
+    <div class="body">
+      <textarea id="input" placeholder="Cole aqui suas cifras (CTRL/CMD+V). Use linhas vazias para separar blocos. Prefixe acordes com [] para realce, ex.: [C] Quem é esta que avança..."></textarea>
+      <div class="hint" style="margin-top:.6rem">
+        Dicas: <span class="kbd">Espaço</span> inicia/pausa • <span class="kbd">↑/↓</span> ajustam velocidade (±0,5 px/s) • <span class="kbd">F</span> tela cheia • <span class="kbd">+</span>/<span class="kbd">-</span> fonte
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>Visualização com rolagem</h3>
+    <div class="body" id="stage">
+      <pre id="content">(Cole suas cifras acima e comece a tocar 🎸)</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Teleprompter de Cifras v3 • Presets por música (salvos no navegador) + Metrônomo visual sincronizado.
+</footer>
+
+<script>
+(function(){
+  const stage = document.getElementById('stage');
+  const content = document.getElementById('content');
+  const input = document.getElementById('input');
+  const speedRange = document.getElementById('speed');
+  const speedLabel = document.getElementById('speedLabel');
+  const fontRange = document.getElementById('font');
+  const lhRange = document.getElementById('lh');
+  const btnStart = document.getElementById('btnStart');
+  const btnPause = document.getElementById('btnPause');
+  const btnTop = document.getElementById('btnTop');
+  const btnBottom = document.getElementById('btnBottom');
+  const btnFS = document.getElementById('btnFS');
+  const loopChk = document.getElementById('loop');
+  const invertChk = document.getElementById('invert');
+  const stickyChordsChk = document.getElementById('stickyChords');
+  const bpmInput = document.getElementById('bpm');
+  const ppbInput = document.getElementById('ppb');
+  const btnTap = document.getElementById('btnTap');
+  const metroOn = document.getElementById('metroOn');
+  const syncMetro = document.getElementById('syncMetro');
+  const blip = document.getElementById('blip');
+  const title = document.getElementById('title');
+  const btnSave = document.getElementById('btnSave');
+  const btnLoad = document.getElementById('btnLoad');
+  const btnDelete = document.getElementById('btnDelete');
+  const presetList = document.getElementById('presetList');
+
+  // Renderização
+  function render(){
+    let text = input.value || "";
+    const html = text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/\[([^\]\n]+)\]/g, (m, g1)=> stickyChordsChk.checked ? `<code class="chord">${g1}</code>` : g1);
+    content.innerHTML = html || "(Cole suas cifras acima e comece a tocar 🎸)";
+  }
+  input.addEventListener('input', render);
+  stickyChordsChk.addEventListener('change', render);
+
+  // Auto-scroll com acumulador sub-pixel
+  let raf = null;
+  let lastTs = 0;
+  let pxPerSec = Number(speedRange.value);
+  let direction = 1;
+  let scrollPos = 0;
+
+  function step(ts){
+    if(!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    const delta = direction * pxPerSec * dt;
+    scrollPos += delta;
+    stage.scrollTop = scrollPos;
+
+    const atBottom = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 1;
+    const atTop = stage.scrollTop <= 0;
+
+    if(direction === 1 && atBottom){
+      if(loopChk.checked){ scrollPos = 0; stage.scrollTop = 0; }
+      else { pause(); return; }
+    } else if(direction === -1 && atTop){
+      if(loopChk.checked){ scrollPos = stage.scrollHeight; stage.scrollTop = scrollPos; }
+      else { pause(); return; }
+    }
+    raf = requestAnimationFrame(step);
+  }
+  function start(){
+    if(raf) return;
+    lastTs = 0;
+    direction = invertChk.checked ? -1 : 1;
+    scrollPos = stage.scrollTop;
+    raf = requestAnimationFrame(step);
+    startMetronome();
+    btnStart.disabled = true; btnPause.disabled = false;
+  }
+  function pause(){
+    if(raf){ cancelAnimationFrame(raf); raf = null; }
+    stopMetronome();
+    btnStart.disabled = false; btnPause.disabled = true;
+  }
+
+  btnStart.addEventListener('click', start);
+  btnPause.addEventListener('click', pause);
+  btnTop.addEventListener('click', ()=>{ stage.scrollTop = 0; scrollPos = 0; });
+  btnBottom.addEventListener('click', ()=>{ stage.scrollTop = stage.scrollHeight; scrollPos = stage.scrollTop; });
+  invertChk.addEventListener('change', ()=> { if(raf){ pause(); start(); } });
+
+  // Velocidade
+  function updateSpeedLabel(){
+    speedLabel.textContent = `${pxPerSec.toFixed(1)} px/s`;
+  }
+  speedRange.addEventListener('input', (e)=>{
+    pxPerSec = Number(e.target.value);
+    updateSpeedLabel();
+  });
+  updateSpeedLabel();
+
+  // BPM -> px/s
+  function applyBpmToSpeed(){
+    const bpm = Number(bpmInput.value || 80);
+    const ppb = Number(ppbInput.value || 12);
+    const pxs = bpm * (ppb / 60);
+    pxPerSec = Math.max(1, Math.min(30, pxs));
+    speedRange.value = pxPerSec.toFixed(1);
+    updateSpeedLabel();
+    restartMetronomeIfRunning();
+  }
+  bpmInput.addEventListener('change', applyBpmToSpeed);
+  ppbInput.addEventListener('change', applyBpmToSpeed);
+
+  // Tap tempo
+  let taps = [];
+  btnTap.addEventListener('click', ()=>{
+    const now = performance.now();
+    taps = taps.filter(t => now - t < 2500);
+    taps.push(now);
+    if(taps.length >= 2){
+      let diffs = [];
+      for(let i=1;i<taps.length;i++) diffs.push(taps[i]-taps[i-1]);
+      const avg = diffs.reduce((a,b)=>a+b,0) / diffs.length;
+      const bpm = 60000 / avg;
+      bpmInput.value = Math.max(30, Math.min(240, Math.round(bpm)));
+      applyBpmToSpeed();
+    }
+  });
+
+  // Tipografia
+  function applyTypography(){
+    const fs = Number(fontRange.value);
+    const lh = Number(lhRange.value);
+    document.documentElement.style.setProperty('--fs', fs + 'px');
+    document.documentElement.style.setProperty('--lh', lh);
+  }
+  fontRange.addEventListener('input', applyTypography);
+  lhRange.addEventListener('input', applyTypography);
+  applyTypography();
+
+  // Fullscreen
+  btnFS.addEventListener('click', ()=>{
+    if(!document.fullscreenElement){
+      document.documentElement.requestFullscreen?.();
+    } else {
+      document.exitFullscreen?.();
+    }
+  });
+
+  // Teclas de atalho
+  document.addEventListener('keydown', (e)=>{
+    if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if(e.code === 'Space'){ e.preventDefault(); (raf?pause:start)(); }
+    if(e.key === 'ArrowUp'){ pxPerSec = Math.min(30, pxPerSec + 0.5); speedRange.value = pxPerSec.toFixed(1); updateSpeedLabel(); }
+    if(e.key === 'ArrowDown'){ pxPerSec = Math.max(1, pxPerSec - 0.5); speedRange.value = pxPerSec.toFixed(1); updateSpeedLabel(); }
+    if(e.key === '+'){ fontRange.value = Math.min(36, Number(fontRange.value)+1); applyTypography(); }
+    if(e.key === '-'){ fontRange.value = Math.max(14, Number(fontRange.value)-1); applyTypography(); }
+    if(e.key.toLowerCase() === 'f'){ btnFS.click(); }
+  });
+
+  // -------- Metrônomo visual --------
+  let metroTimer = null;
+  function blipOnce(){
+    blip.classList.add('on');
+    setTimeout(()=> blip.classList.remove('on'), 120);
+  }
+  function startMetronome(){
+    if(!metroOn.checked) return;
+    const bpm = Number(bpmInput.value || 80);
+    const interval = Math.max(250, 60000 / bpm); // min 250ms pra não enlouquecer
+    stopMetronome();
+    metroTimer = setInterval(()=>{
+      blipOnce();
+      if(syncMetro.checked){
+        // micro-ajuste para manter a rolagem "colada" ao tempo
+        applyBpmToSpeed(); // recalcula px/s a partir do BPM/px/beat
+      }
+    }, interval);
+  }
+  function stopMetronome(){
+    if(metroTimer){ clearInterval(metroTimer); metroTimer = null; }
+  }
+  function restartMetronomeIfRunning(){
+    if(metroTimer){ startMetronome(); }
+  }
+  metroOn.addEventListener('change', ()=>{
+    if(metroOn.checked) startMetronome();
+    else stopMetronome();
+  });
+  syncMetro.addEventListener('change', ()=> restartMetronomeIfRunning());
+
+  // -------- Presets (localStorage) --------
+  const STORAGE_KEY = 'tp-presets-v3';
+  function getPresets(){
+    try{ return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); }
+    catch(e){ return {}; }
+  }
+  function setPresets(obj){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+  }
+  function refreshPresetList(){
+    const presets = getPresets();
+    const names = Object.keys(presets).sort((a,b)=> a.localeCompare(b));
+    presetList.innerHTML = names.map(n=>`<option value="${n}">${n}</option>`).join('');
+  }
+  function currentState(){
+    return {
+      title: title.value || '',
+      content: input.value,
+      pxPerSec,
+      bpm: Number(bpmInput.value),
+      ppb: Number(ppbInput.value),
+      font: Number(fontRange.value),
+      lh: Number(lhRange.value),
+      loop: loopChk.checked,
+      invert: invertChk.checked,
+      chords: stickyChordsChk.checked
+    };
+  }
+  function applyState(s){
+    if(!s) return;
+    input.value = s.content || '';
+    render();
+    bpmInput.value = s.bpm ?? 80;
+    ppbInput.value = s.ppb ?? 12;
+    pxPerSec = Math.max(1, Math.min(30, s.pxPerSec ?? 8));
+    speedRange.value = pxPerSec.toFixed(1); updateSpeedLabel();
+    fontRange.value = s.font ?? 22;
+    lhRange.value = s.lh ?? 1.6; applyTypography();
+    loopChk.checked = !!s.loop;
+    invertChk.checked = !!s.invert;
+    stickyChordsChk.checked = !!s.chords; render();
+  }
+
+  btnSave.addEventListener('click', ()=>{
+    const name = (title.value || '').trim();
+    if(!name){ alert('Dê um título à música para salvar o preset.'); return; }
+    const presets = getPresets();
+    presets[name] = currentState();
+    setPresets(presets);
+    refreshPresetList();
+    alert('Preset salvo ✔️');
+  });
+
+  btnLoad.addEventListener('click', ()=>{
+    const name = presetList.value;
+    const presets = getPresets();
+    if(presets[name]){
+      title.value = name;
+      applyState(presets[name]);
+      alert('Preset carregado ✔️');
+    }
+  });
+
+  btnDelete.addEventListener('click', ()=>{
+    const name = presetList.value;
+    if(!name) return;
+    const sure = confirm('Excluir preset "'+name+'"?');
+    if(!sure) return;
+    const presets = getPresets();
+    delete presets[name];
+    setPresets(presets);
+    refreshPresetList();
+  });
+
+  refreshPresetList();
+
+  // Estado inicial de exemplo
+  title.value = "Quem é esta que avança (demo)";
+  input.value = `[C] Quem é esta que avança como a aurora
+[G] Formosa como a lua, [Am] brilhante como o sol
+[F] Terrível como exército em ordem de batalha
+
+[D] Dá-nos a bênção, ó Mãe querida
+[G7] Nossa Senhora Aparecida`;
+  render();
+})();
+</script>
+</body>
+</html>
